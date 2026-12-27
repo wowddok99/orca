@@ -1,0 +1,24 @@
+name: Codex Windows homes check (temporary)
+on:
+  push:
+    branches: [Jinwoo-H/codex-windows-homes-check]
+permissions:
+  contents: read
+jobs:
+  homes:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ['0.180.0', '0.170.0']
+        case:
+          - separate
+    name: ${{ matrix.case }} ${{ matrix.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/codex-windows-homes
+          persist-credentials: false
+      - shell: pwsh
+        run: ./.github/codex-windows-homes/homes-check.ps1 -Case '${{ matrix.case }}' -Version '${{ matrix.version }}'
