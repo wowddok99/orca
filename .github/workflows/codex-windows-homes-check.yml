@@ -13,7 +13,15 @@ jobs:
       matrix:
         version: ['0.180.0', '0.170.0']
         case:
-          - separate
+          - separate-pair
+          - link-new
+          - link-default-ready
+          - link-locked-out
+          - link-pair
+          - link-secrets-only
+          - link-remove
+          - copy-default-ready
+          - copy-new
     name: ${{ matrix.case }} ${{ matrix.version }}
     steps:
       - uses: actions/checkout@v4
@@ -22,3 +30,13 @@ jobs:
           persist-credentials: false
       - shell: pwsh
         run: ./.github/codex-windows-homes/homes-check.ps1 -Case '${{ matrix.case }}' -Version '${{ matrix.version }}'
+  service:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/codex-windows-homes
+          persist-credentials: false
+      - shell: pwsh
+        run: ./.github/codex-windows-homes/service-check.ps1
