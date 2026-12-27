@@ -98,40 +98,40 @@ function Copy-Setup([string]$name) {
     } else { Write-Host "  copy: $from does not exist" }
   }
 }
-function Show-Secrets([string]$label, [string]$dir) {
-  Write-Host "ACL $label"
-  icacls $dir | Where-Object { $_ -match 'Codex|Sandbox|\\' } | ForEach-Object { Write-Host "     $_" }
-  $file = Join-Path $dir 'sandbox_users.json'
-  if (Test-Path $file) { Turn 'S' @('cmd.exe', '/d', '/c', "type `"$file`" >nul && echo READABLE || echo DENIED") }
+function Show-Secrets([string]$label, [string]$name) {
+  $dir = Join-Path $homes[$name] '.sandbox-secrets'
+  $real = [string](Get-Item $dir -Force).Target; if (-not $real) { $real = $dir }
+  Write-Host "ACL $label ($real)"
+  icacls $real | Where-Object { $_ -match ':\(' } | ForEach-Object { Write-Host "     $($_.Trim())" }
+  Set-Content (Join-Path $work 'read.cmd') "@type `"$real\sandbox_users.json`" >nul 2>nul && echo READABLE || echo NOT-READABLE"
+  Turn $name @('cmd.exe', '/d', '/c', (Join-Path $work 'read.cmd'))
+}
+function Protect-New {
+  foreach ($d in '.sandbox', '.sandbox-secrets') {
+    $target = Join-Path $sys $d
+    if (-not (Test-Path $target)) {
+      New-Item -ItemType Directory -Force $target | Out-Null
+      if ($d -eq '.sandbox-secrets') {
+        icacls $target /inheritance:r /grant:r "$(whoami):(OI)(CI)F" '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
+        Write-Host "protect exit=$LASTEXITCODE"
+      }
+    }
+  }
 }
 function Rounds([int]$n) { 1..$n | ForEach-Object { Turn 'A'; Turn 'B' } }
 
 switch ($Case) {
-  'separate' { Rounds 3; Turn 'S'; Turn 'A'; Turn 'S' }
-  'separate-pair' { Start-Pair; Start-Pair; Rounds 1 }
-  'link-new' { Add-Links 'A'; Add-Links 'B'; Rounds 3; Turn 'S'; Turn 'A'; Show-Secrets 'shared secrets' (Join-Path $sys '.sandbox-secrets') }
-  'link-default-ready' { Turn 'S'; Add-Links 'A'; Add-Links 'B'; Rounds 3; Turn 'S' }
-  'link-locked-out' { Turn 'S'; Turn 'A'; Turn 'B'; Write-Host '-- linked'; Add-Links 'A'; Add-Links 'B'; Rounds 3; Turn 'S' }
-  'link-pair' { Add-Links 'A'; Add-Links 'B'; Start-Pair; Start-Pair; Rounds 2 }
-  'link-secrets-only' { Add-Links 'A' '.sandbox-secrets'; Add-Links 'B' '.sandbox-secrets'; Rounds 3; Turn 'S'; Turn 'A' }
-  'link-remove' {
-    Add-Links 'A'; Add-Links 'B'; Rounds 1
-    Write-Host '-- account A removed'
-    node -e "require('fs').rmSync(process.argv[1],{recursive:true,force:true})" (Split-Path $a)
-    Write-Host "A left: $(Test-Path $a)  shared files left: $(Test-Path (Join-Path $sys '.sandbox\setup_marker.json')) $(Test-Path (Join-Path $sys '.sandbox-secrets\sandbox_users.json'))"
-    Turn 'B'; Turn 'S'
-    Write-Host '-- account A added again'
-    New-Item -ItemType Directory -Force $a | Out-Null
-    Set-Content (Join-Path $a 'config.toml') "[windows]`nsandbox = `"elevated`"`n"
-    Add-Links 'A'; Rounds 1
+  'secrets-separate' { Turn 'S'; Turn 'A'; Start-Sleep 20; Turn 'S'; Show-Secrets 'default home, own setup' 'S'; Show-Secrets 'account home, own setup' 'A' }
+  'secrets-link-new' { Add-Links 'A'; Add-Links 'B'; Turn 'A'; Start-Sleep 20; Rounds 1; Show-Secrets 'set up through a link' 'A' }
+  'secrets-link-default-ready' {
+    Turn 'S'; Start-Sleep 20; Add-Links 'A'; Add-Links 'B'; Rounds 1; Show-Secrets 'before a setup through a link' 'A'
+    Remove-Item (Join-Path $sys '.sandbox\setup_marker.json') -Force; Turn 'A'; Turn 'B'; Turn 'S'; Show-Secrets 'after a setup through a link' 'A'
   }
-  'copy-default-ready' {
-    Turn 'S'; Copy-Setup 'A'; Copy-Setup 'B'; Rounds 2
-    Write-Host '-- one more full setup in S, sessions A and B stay open (no new copy)'
-    Remove-Item (Join-Path $sys '.sandbox\setup_marker.json') -Force
-    Turn 'S'; Rounds 2; Turn 'S'
+  'secrets-link-protected' {
+    Protect-New; Add-Links 'A'; Add-Links 'B'; Turn 'A'; Start-Sleep 20; Rounds 2; Turn 'S'; Show-Secrets 'protected, set up through a link' 'A'
+    Remove-Item (Join-Path $sys '.sandbox\setup_marker.json') -Force; Turn 'S'; Rounds 1; Show-Secrets 'protected, then set up by the default home' 'A'
   }
-  'copy-new' { Copy-Setup 'A'; Copy-Setup 'B'; Rounds 2; Turn 'S'; Copy-Setup 'A'; Turn 'A'; Turn 'B' }
+  'pair-protected' { Protect-New; Add-Links 'A'; Add-Links 'B'; Start-Pair; Start-Sleep 20; Start-Pair; Rounds 2; Turn 'S' }
 }
 Write-Host "RESULT case=$Case version=$Version passwordResets=$script:passwordSets"
 exit 0
